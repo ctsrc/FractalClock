@@ -6,16 +6,11 @@
 //  Copyright (c) 2007, Rob Mayoff. Dedicated to the public domain.
 //
 
-#define CGL_MACRO_CACHE_RENDERER
-
 #import "FractalClockView.h"
-#import "math.h"
-#import "time.h"
-#import "OpenGL/gl.h"
-//#import "OpenGL/CGLMacro.h"
-#import "OpenGL/CGLCurrent.h"
-#import "OpenGL/CGLContext.h"
-#import "stdarg.h"
+#import <math.h>
+#import <time.h>
+#import <OpenGL/gl.h>
+#import <stdarg.h>
 
 #define MaxDepth 32 // Far too big for any mortal computer
 #define FramesPerSecond 24.
@@ -28,8 +23,6 @@ static double framesBetweenDepthChanges;
 static unsigned int targetDepth;
 static unsigned int viewsCount;
 static double totalPixelCount;
-static CGLContextObj cgl_ctx;
-static GLIContext cgl_rend;
 
 typedef float Rotator[2];
 float alphaForDepth[MaxDepth];
@@ -236,8 +229,6 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     [glContext setView:self];
     
     [glContext makeCurrentContext];
-    cgl_ctx = CGLGetCurrentContext();
-    cgl_rend = cgl_ctx->rend;
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_LIGHTING);
@@ -273,8 +264,6 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
         return;
     }
     [glContext makeCurrentContext];
-    cgl_ctx = CGLGetCurrentContext();
-    cgl_rend = cgl_ctx->rend;
 
     NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
