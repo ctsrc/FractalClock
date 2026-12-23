@@ -41,7 +41,7 @@ OPTFLAGS := -O3
 endif
 WARNFLAGS   := -Wreturn-type -Wunused-variable
 COMMONFLAGS := -std=gnu99 -mmacosx-version-min=$(DEPLOYMENT_TARGET) -fno-objc-arc -ffast-math -fstrict-aliasing $(WARNFLAGS) $(OPTFLAGS)
-FRAMEWORKS  := -framework Cocoa -framework ScreenSaver -framework OpenGL
+FRAMEWORKS  := -framework Cocoa -framework ScreenSaver -framework Metal -framework MetalKit
 
 CODESIGN_IDENTITY ?= -
 
@@ -49,7 +49,11 @@ SAVER        := build/$(CONFIG)/$(PRODUCT_NAME).saver
 EXECUTABLE   := $(SAVER)/Contents/MacOS/$(PRODUCT_NAME)
 INFO_PLIST   := $(SAVER)/Contents/Info.plist
 STRINGS      := $(SAVER)/Contents/Resources/English.lproj/InfoPlist.strings
-BUNDLE_PARTS := $(INFO_PLIST) $(EXECUTABLE) $(STRINGS)
+# The shader ships as source and is compiled at runtime, so no Metal
+# toolchain (which the Command Line Tools do not include) is needed to build.
+SHADER       := FractalClockShaders.metal
+SHADER_RES   := $(SAVER)/Contents/Resources/$(SHADER)
+BUNDLE_PARTS := $(INFO_PLIST) $(EXECUTABLE) $(STRINGS) $(SHADER_RES)
 
 SOURCES := FractalClockView.m
 HEADERS := FractalClockView.h FractalClock_Prefix.pch
@@ -77,6 +81,10 @@ $(INFO_PLIST): Info.plist
 	sed -e 's/$${PRODUCT_NAME}/$(PRODUCT_NAME)/g' -e 's/$${EXECUTABLE_NAME}/$(PRODUCT_NAME)/g' "$<" > "$@"
 
 $(STRINGS): English.lproj/InfoPlist.strings
+	@mkdir -p "$(dir $@)"
+	cp "$<" "$@"
+
+$(SHADER_RES): $(SHADER)
 	@mkdir -p "$(dir $@)"
 	cp "$<" "$@"
 

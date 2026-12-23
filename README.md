@@ -18,3 +18,7 @@ Other useful invocations:
     make clean                       # remove the build directory
 
 The Makefile mirrors the Xcode project's build settings (macOS 10.15 deployment target, `gnu99`, fast math) and ad-hoc signs the resulting bundle, matching what Xcode does for local runs.
+
+## Rendering
+
+The saver renders with Metal (`MTKView` plus `FractalClockShaders.metal`), replacing the original OpenGL implementation that macOS deprecated in 10.14. The shader ships as a bundle resource and is compiled the first time the saver starts, so neither Xcode builds nor the Command Line Tools build needs the Metal toolchain — which does not ship with the Command Line Tools.
