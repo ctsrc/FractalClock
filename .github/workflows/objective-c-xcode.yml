@@ -53,4 +53,27 @@ jobs:
       - name: Build with make
         env:
           DEVELOPER_DIR: /Library/Developer/CommandLineTools
-        run: make && make install
+        run: |
+          echo "::notice::xcode-select -p => $(xcode-select -p 2>&1)"
+          echo "::notice::CLT SDKs => $(ls /Library/Developer/CommandLineTools/SDKs/ 2>&1 | tr '\n' ' ')"
+          if sdk=$(xcrun --sdk macosx --show-sdk-path 2>&1); then
+            echo "::notice::macOS SDK => $sdk"
+          else
+            echo "::error::xcrun --sdk macosx --show-sdk-path failed: $sdk"
+          fi
+          if cc=$(xcrun --sdk macosx --find clang 2>&1); then
+            echo "::notice::clang => $cc"
+          else
+            echo "::error::xcrun --sdk macosx --find clang failed: $cc"
+          fi
+          echo "::notice::make => $(command -v make 2>&1 || echo 'make NOT FOUND')"
+          make 2>&1 | tee make.log || {
+            status=$?
+            while IFS= read -r line; do
+              esc=${line//%/%25}
+              esc=${esc//$'\r'/%0D}
+              echo "::error::$esc"
+            done < make.log
+            exit "$status"
+          }
+          make install
