@@ -74,25 +74,18 @@ jobs:
             echo "::error::xcrun --sdk macosx --find clang failed: $cc"
           fi
           echo "::notice::make => $(command -v make 2>&1 || echo 'make NOT FOUND')"
-          echo "::notice::disk => $(df -h . | tail -1)"
-          echo "::notice::ulimit -f => $(ulimit -f 2>&1)"
           mstat=0
           istat=0
           make 2>&1 | tee make.log || mstat=$?
           make install 2>&1 | tee -a make.log || istat=$?
           echo "::notice::make exit=$mstat, make install exit=$istat"
-          echo "::notice::make.log => $(ls -la make.log 2>&1), $(wc -l < make.log 2>&1) lines"
-          level=notice
           if [ "$mstat" -ne 0 ] || [ "$istat" -ne 0 ]; then
-            level=error
-          fi
-          while IFS= read -r line || [ -n "$line" ]; do
-            [ -n "$line" ] || continue
-            esc=${line//%/%25}
-            esc=${esc//$'\r'/%0D}
-            printf '%s\n' "::${level}::$esc" || true
-          done < make.log
-          if [ "$mstat" -ne 0 ] || [ "$istat" -ne 0 ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -n "$line" ] || continue
+              esc=${line//%/%25}
+              esc=${esc//$'\r'/%0D}
+              printf '%s\n' "::error::$esc" || true
+            done < make.log
             if [ -n "${PR_NUMBER:-}" ] && [ -n "${GH_TOKEN:-}" ]; then
               {
                 echo "### \`make\` output (exit=$mstat, \`make install\` exit=$istat)"

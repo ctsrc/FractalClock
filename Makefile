@@ -70,7 +70,7 @@ build/$(CONFIG)/%.o: %.m $(HEADERS)
 $(EXECUTABLE): $(OBJECTS)
 	$(NEED_TOOLS)
 	@mkdir -p "$(dir $@)"
-	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -o "$@" $(OBJECTS) $(FRAMEWORKS)
+	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
 
 $(INFO_PLIST): Info.plist
 	@mkdir -p "$(dir $@)"
