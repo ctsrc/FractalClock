@@ -2,4 +2,4 @@
 
 Fork of https://www.dqd.com/programs/FractalClock/
 
-Intend to port to newer versions of macOS.
+The screen saver targets macOS 10.15 (Catalina) and later. Build it with Xcode on macOS, then install `FractalClock.saver` by opening the product or copying it to `~/Library/Screen Savers/` (create the folder if needed).
