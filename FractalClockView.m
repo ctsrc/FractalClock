@@ -11,6 +11,8 @@
 // declared transitively), so import the Metal umbrella explicitly.
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
+// CAMetalDrawable (MTKView's currentDrawable) lives in QuartzCore.
+#import <QuartzCore/CAMetalLayer.h>
 #import <simd/simd.h>
 #import <math.h>
 #import <time.h>
