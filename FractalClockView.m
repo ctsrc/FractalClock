@@ -7,6 +7,9 @@
 //
 
 #import "FractalClockView.h"
+// MetalKit does not pull in every Metal header (MTLBuffer, for one, is not
+// declared transitively), so import the Metal umbrella explicitly.
+#import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
 #import <simd/simd.h>
 #import <math.h>
