@@ -11,6 +11,9 @@ jobs:
   build:
     name: Build and analyse default scheme using xcodebuild command
     runs-on: macos-latest
+    permissions:
+      contents: read
+      pull-requests: write
 
     steps:
       - name: Checkout
@@ -24,6 +27,8 @@ jobs:
       - name: Build
         env:
           scheme: ${{ 'default' }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ $scheme = default ]; then scheme=$(cat default); fi
           if [ "`ls -A | grep -i \\.xcworkspace\$`" ]; then filetype_parameter="workspace" && file_to_build="`ls -A | grep -i \\.xcworkspace\$`"; else filetype_parameter="project" && file_to_build="`ls -A | grep -i \\.xcodeproj\$`"; fi
@@ -45,6 +50,30 @@ jobs:
             done < xcodebuild.log
           else
             echo "::notice::zero compiler warnings"
+          fi
+          if [ "$status" -ne 0 ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -n "$line" ] || continue
+              case "$line" in
+                *error:*)
+                  esc=${line//%/%25}
+                  esc=${esc//$'\r'/%0D}
+                  printf '%s\n' "::error::$esc" || true
+                  ;;
+              esac
+            done < xcodebuild.log
+            if [ -n "${PR_NUMBER:-}" ] && [ -n "${GH_TOKEN:-}" ]; then
+              {
+                echo "### \`xcodebuild\` output (exit=$status)"
+                echo
+                echo '```'
+                cat xcodebuild.log
+                echo '```'
+              } > comment.md
+              gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+                -f body="$(cat comment.md)" \
+                || echo "::error::failed to post xcodebuild.log comment"
+            fi
           fi
           exit $status
 
