@@ -53,7 +53,9 @@ jobs:
       - name: Build with make
         env:
           DEVELOPER_DIR: /Library/Developer/CommandLineTools
+        shell: bash
         run: |
+          set -o pipefail
           echo "::notice::xcode-select -p => $(xcode-select -p 2>&1)"
           echo "::notice::CLT SDKs => $(ls /Library/Developer/CommandLineTools/SDKs/ 2>&1 | tr '\n' ' ')"
           if sdk=$(xcrun --sdk macosx --show-sdk-path 2>&1); then
@@ -67,13 +69,21 @@ jobs:
             echo "::error::xcrun --sdk macosx --find clang failed: $cc"
           fi
           echo "::notice::make => $(command -v make 2>&1 || echo 'make NOT FOUND')"
-          make 2>&1 | tee make.log || {
-            status=$?
-            while IFS= read -r line; do
-              esc=${line//%/%25}
-              esc=${esc//$'\r'/%0D}
-              echo "::error::$esc"
-            done < make.log
-            exit "$status"
-          }
-          make install
+          mstat=0
+          istat=0
+          make 2>&1 | tee make.log || mstat=$?
+          make install 2>&1 | tee -a make.log || istat=$?
+          echo "::notice::make exit=$mstat, make install exit=$istat"
+          level=notice
+          if [ "$mstat" -ne 0 ] || [ "$istat" -ne 0 ]; then
+            level=error
+          fi
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            esc=${line//%/%25}
+            esc=${esc//$'\r'/%0D}
+            echo "::${level}::$esc"
+          done < make.log
+          if [ "$mstat" -ne 0 ] || [ "$istat" -ne 0 ]; then
+            exit 1
+          fi
