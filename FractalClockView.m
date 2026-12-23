@@ -296,35 +296,47 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 - (BOOL)buildRenderPipeline
 {
     // A screen saver runs inside a host application, so +[NSBundle mainBundle]
-    // is the host's bundle.  This saver's own bundle holds the shader source.
+    // is the host's bundle.  This saver's own bundle holds the shader.
     NSBundle *bundle = [NSBundle bundleForClass:[self class]];
-    NSString *shaderPath = [bundle pathForResource:@"FractalClockShaders" ofType:@"metal"];
-    if (shaderPath == nil) {
-        NSLog(@"FractalClock: FractalClockShaders.metal is missing from %@", bundle.bundlePath);
-        return NO;
-    }
-
     NSError *error = nil;
-    NSString *source = [NSString stringWithContentsOfFile:shaderPath encoding:NSUTF8StringEncoding error:&error];
-    if (source == nil) {
-        NSLog(@"FractalClock: could not read %@: %@", shaderPath, error);
-        return NO;
+    id<MTLLibrary> library = nil;
+
+    // Xcode builds compile FractalClockShaders.metal into default.metallib.
+    NSString *libraryPath = [bundle pathForResource:@"default" ofType:@"metallib"];
+    if (libraryPath != nil) {
+        library = [device newLibraryWithFile:libraryPath error:&error];
+        if (library == nil)
+            NSLog(@"FractalClock: could not load %@: %@", libraryPath, error);
     }
 
-    // Compile the shader at runtime: the `metal` compiler ships only with the
-    // full Xcode (an optional component since Xcode 26), while this saver must
-    // also build with only the Xcode Command Line Tools.
-    id<MTLLibrary> library = [device newLibraryWithSource:source options:nil error:&error];
     if (library == nil) {
-        NSLog(@"FractalClock: could not compile FractalClockShaders.metal: %@", error);
-        return NO;
+        // Builds with only the Xcode Command Line Tools ship the shader as
+        // source instead -- the metal compiler does not come with the Command
+        // Line Tools -- so compile it here, once, on first use.
+        NSString *shaderPath = [bundle pathForResource:@"FractalClockShaders" ofType:@"metal"];
+        if (shaderPath == nil) {
+            NSLog(@"FractalClock: neither default.metallib nor FractalClockShaders.metal is in %@", bundle.bundlePath);
+            return NO;
+        }
+
+        NSString *source = [NSString stringWithContentsOfFile:shaderPath encoding:NSUTF8StringEncoding error:&error];
+        if (source == nil) {
+            NSLog(@"FractalClock: could not read %@: %@", shaderPath, error);
+            return NO;
+        }
+
+        library = [device newLibraryWithSource:source options:nil error:&error];
+        if (library == nil) {
+            NSLog(@"FractalClock: could not compile FractalClockShaders.metal: %@", error);
+            return NO;
+        }
     }
 
     id<MTLFunction> vertexFunction = [library newFunctionWithName:@"fc_vertex"];
     id<MTLFunction> fragmentFunction = [library newFunctionWithName:@"fc_fragment"];
     [library release];
     if (vertexFunction == nil || fragmentFunction == nil) {
-        NSLog(@"FractalClock: FractalClockShaders.metal must define fc_vertex and fc_fragment");
+        NSLog(@"FractalClock: the shader must define fc_vertex and fc_fragment");
         [vertexFunction release];
         [fragmentFunction release];
         return NO;

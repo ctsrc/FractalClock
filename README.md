@@ -21,4 +21,4 @@ The Makefile mirrors the Xcode project's build settings (macOS 10.15 deployment 
 
 ## Rendering
 
-The saver renders with Metal (`MTKView` plus `FractalClockShaders.metal`), replacing the original OpenGL implementation that macOS deprecated in 10.14. The shader ships as a bundle resource and is compiled the first time the saver starts, so neither Xcode builds nor the Command Line Tools build needs the Metal toolchain — which does not ship with the Command Line Tools.
+The saver renders with Metal (`MTKView` plus `FractalClockShaders.metal`), replacing the original OpenGL implementation that macOS deprecated in 10.14. Xcode compiles the shader at build time into `default.metallib`; builds with only the Command Line Tools ship the shader as source instead and the saver compiles it the first time it starts, because the Metal compiler does not ship with the Command Line Tools. (On Xcode 26 and later the Metal Toolchain is a separate component: `xcodebuild -downloadComponent MetalToolchain`.)

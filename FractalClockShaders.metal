@@ -2,12 +2,12 @@
 //  FractalClockShaders.metal
 //  FractalClock
 //
-//  Rendering shaders for FractalClock.  This file is shipped as a bundle
-//  resource and compiled at runtime with
-//  -[MTLLibrary newLibraryWithSource:options:error:], because the `metal`
-//  compiler itself ships only with the full Xcode (and only as an optional
-//  component since Xcode 26) -- compiling at build time would break building
-//  with only the Xcode Command Line Tools.
+//  Rendering shaders for FractalClock.  Xcode compiles this file at build
+//  time into default.metallib (which the saver loads first).  Builds with
+//  only the Xcode Command Line Tools cannot compile it -- the metal
+//  compiler does not ship with the Command Line Tools -- so those builds
+//  copy the source into the bundle instead and the saver compiles it at
+//  runtime with -[MTLLibrary newLibraryWithSource:options:error:].
 //
 //  Copyright (c) 2026. Dedicated to the public domain.
 //
@@ -22,19 +22,29 @@ struct FCVertex {
     float4 color;
 };
 
-// Vertex passthrough: clip-space position in, per-vertex color out.
-vertex float4
+// All three vertices of a segment triangle carry the same color, so the
+// color is passed flat (no interpolation) instead of via vertex_id, which
+// fragment functions may not use.
+struct FCVaryings {
+    float4 position [[position]];
+    float4 color [[flat]];
+};
+
+// Vertex passthrough: clip-space position and per-segment color out.
+vertex FCVaryings
 fc_vertex(const device FCVertex *vertices [[buffer(0)]],
           uint vid [[vertex_id]])
 {
-    return float4(vertices[vid].position, 0.0, 1.0);
+    FCVaryings out;
+    out.position = float4(vertices[vid].position, 0.0, 1.0);
+    out.color = vertices[vid].color;
+    return out;
 }
 
-// Per-vertex color, passed straight through.  The host pipeline blends with
-// the same factors as the old glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA).
+// Straight-through color.  The host pipeline blends with the same factors
+// as the old glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA).
 fragment float4
-fc_fragment(const device FCVertex *vertices [[buffer(0)]],
-            uint vid [[vertex_id]])
+fc_fragment(FCVaryings in [[stage_in]])
 {
-    return vertices[vid].color;
+    return in.color;
 }
