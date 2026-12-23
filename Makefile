@@ -1,0 +1,90 @@
+# Build FractalClock.saver using only the Xcode Command Line Tools.
+#
+#   make                 release build -> build/Release/FractalClock.saver
+#   make CONFIG=Debug    debug build   -> build/Debug/FractalClock.saver
+#   make install         build and copy the saver to ~/Library/Screen Savers/
+#   make clean           remove the build directory
+#
+# The full Xcode application (and therefore xcodebuild) is not required;
+# only the Command Line Tools are.  Install them with:
+#
+#   xcode-select --install
+#
+# Useful overrides:
+#
+#   make ARCHS="x86_64 arm64"    build a universal binary (default: host arch)
+#   make CODESIGN_IDENTITY="..." sign with a specific identity (default: ad-hoc)
+
+CONFIG        ?= Release
+PRODUCT_NAME  := FractalClock
+
+# Match the Xcode project's deployment target; default to the host arch.
+DEPLOYMENT_TARGET ?= 10.15
+ARCHS             ?= $(shell uname -m)
+ARCHFLAGS         := $(foreach arch,$(ARCHS),-arch $(arch))
+
+# Resolve the compiler and SDK through xcrun, which is part of the Command
+# Line Tools and works whether or not full Xcode is installed.
+CLANG   := $(shell xcrun --sdk macosx --find clang 2>/dev/null)
+SDKROOT := $(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)
+
+# Abort with a helpful message instead of a confusing shell error when the
+# Command Line Tools are missing.  Only build recipes expand this, so
+# "make clean" still works without them.
+NEED_TOOLS = $(if $(and $(CLANG),$(SDKROOT)),,$(error Xcode Command Line Tools not found; install them with 'xcode-select --install'))
+
+# Mirror the Xcode project's build settings.
+ifeq ($(CONFIG),Debug)
+OPTFLAGS := -O0 -g
+else
+OPTFLAGS := -O3
+endif
+WARNFLAGS   := -Wreturn-type -Wunused-variable
+COMMONFLAGS := -std=gnu99 -mmacosx-version-min=$(DEPLOYMENT_TARGET) -fno-objc-arc -ffast-math -fstrict-aliasing $(WARNFLAGS) $(OPTFLAGS)
+FRAMEWORKS  := -framework Cocoa -framework ScreenSaver -framework OpenGL
+
+CODESIGN_IDENTITY ?= -
+
+SAVER        := build/$(CONFIG)/$(PRODUCT_NAME).saver
+EXECUTABLE   := $(SAVER)/Contents/MacOS/$(PRODUCT_NAME)
+INFO_PLIST   := $(SAVER)/Contents/Info.plist
+STRINGS      := $(SAVER)/Contents/Resources/English.lproj/InfoPlist.strings
+BUNDLE_PARTS := $(INFO_PLIST) $(EXECUTABLE) $(STRINGS)
+
+SOURCES := FractalClockView.m
+HEADERS := FractalClockView.h FractalClock_Prefix.pch
+OBJECTS := $(SOURCES:%.m=build/$(CONFIG)/%.o)
+
+.SUFFIXES:
+.PHONY: all install clean
+
+all: $(BUNDLE_PARTS)
+	@codesign --force --sign "$(CODESIGN_IDENTITY)" "$(SAVER)"
+	@echo "Built $(SAVER) ($(CONFIG))"
+
+build/$(CONFIG)/%.o: %.m $(HEADERS)
+	$(NEED_TOOLS)
+	@mkdir -p "$(dir $@)"
+	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" $(COMMONFLAGS) -include FractalClock_Prefix.pch -c "$<" -o "$@"
+
+$(EXECUTABLE): $(OBJECTS)
+	$(NEED_TOOLS)
+	@mkdir -p "$(dir $@)"
+	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -o "$@" $(OBJECTS) $(FRAMEWORKS)
+
+$(INFO_PLIST): Info.plist
+	@mkdir -p "$(dir $@)"
+	sed -e 's/$${PRODUCT_NAME}/$(PRODUCT_NAME)/g' -e 's/$${EXECUTABLE_NAME}/$(PRODUCT_NAME)/g' "$<" > "$@"
+
+$(STRINGS): English.lproj/InfoPlist.strings
+	@mkdir -p "$(dir $@)"
+	cp "$<" "$@"
+
+install: all
+	@mkdir -p "$(HOME)/Library/Screen Savers"
+	@rm -rf "$(HOME)/Library/Screen Savers/$(PRODUCT_NAME).saver"
+	@cp -R "$(SAVER)" "$(HOME)/Library/Screen Savers/"
+	@echo "Installed to $(HOME)/Library/Screen Savers/$(PRODUCT_NAME).saver"
+
+clean:
+	rm -rf build
