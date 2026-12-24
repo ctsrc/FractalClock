@@ -258,7 +258,7 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     id<MTLDevice> device;
     id<MTLCommandQueue> commandQueue;
     id<MTLRenderPipelineState> pipeline;
-    MTLBuffer *vertexBuffer;
+    id<MTLBuffer> vertexBuffer; // MTLBuffer is a protocol, not a class
 }
 @end
 
