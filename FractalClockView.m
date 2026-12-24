@@ -396,8 +396,8 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     mtkView.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
     mtkView.sampleCount = 4; // match the old GL_LINE_SMOOTH antialiasing
     mtkView.clearColor = MTLClearColorMake(0., 0., 0., 1.);
-    mtkView.paused = YES; // the screen saver's timer drives drawing
-    mtkView.enableSetNeedsDisplay = YES;
+    // animateOneFrame draws synchronously; MTKView must not draw on its own.
+    mtkView.paused = YES;
     mtkView.delegate = self;
     [self addSubview:mtkView];
 
@@ -422,19 +422,36 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 
 - (void)drawInMTKView:(MTKView *)view
 {
+    static BOOL loggedNoPipeline, loggedBadBounds, loggedNoDrawable, loggedFirstFrame;
+
     if (pipeline == nil || commandQueue == nil) {
         // startAnimation hasn't built the pipeline (or there is no Metal device).
+        if (!loggedNoPipeline) {
+            loggedNoPipeline = YES;
+            NSLog(@"FractalClock: not drawing (pipeline=%@ commandQueue=%@)", pipeline, commandQueue);
+        }
         return;
     }
 
     NSRect bounds = [self bounds];
-    if (bounds.size.width < 1 || bounds.size.height < 1)
+    if (bounds.size.width < 1 || bounds.size.height < 1) {
+        if (!loggedBadBounds) {
+            loggedBadBounds = YES;
+            NSLog(@"FractalClock: not drawing (saver bounds %g x %g)", bounds.size.width, bounds.size.height);
+        }
         return;
+    }
 
     MTLRenderPassDescriptor *renderPass = view.currentRenderPassDescriptor;
     id<CAMetalDrawable> drawable = view.currentDrawable;
-    if (renderPass == nil || drawable == nil)
+    if (renderPass == nil || drawable == nil) {
+        if (!loggedNoDrawable) {
+            loggedNoDrawable = YES;
+            NSLog(@"FractalClock: not drawing (no drawable; view frame %g x %g)",
+                view.frame.size.width, view.frame.size.height);
+        }
         return;
+    }
 
     NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
@@ -477,9 +494,18 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     if (ctx.count > 0)
         [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:ctx.count];
     [encoder endEncoding];
+    // Without presentDrawable: the rendered texture never reaches the screen
+    // and the saver stays black no matter what was drawn.
+    [commandBuffer presentDrawable:drawable];
     [commandBuffer commit];
     // The old renderer called glFinish() and timed the frame the same way.
     [commandBuffer waitUntilCompleted];
+
+    if (!loggedFirstFrame) {
+        loggedFirstFrame = YES;
+        NSLog(@"FractalClock: rendered first frame (%lu vertices, bounds %g x %g)",
+            (unsigned long)ctx.count, bounds.size.width, bounds.size.height);
+    }
 
     NSTimeInterval endTime = [NSDate timeIntervalSinceReferenceDate];
 
@@ -509,8 +535,16 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 
 - (void)animateOneFrame
 {
-    // The old drawRect: did the rendering; now the MTKView subview does.
-    [mtkView setNeedsDisplay:YES];
+    if (mtkView == nil)
+        return;
+    // startAnimation can run before the saver view has been laid out, so keep
+    // the Metal view matched to the saver view's bounds.
+    NSRect bounds = [self bounds];
+    if (!NSEqualRects(mtkView.frame, bounds))
+        mtkView.frame = bounds;
+    // The screen saver's timer is the frame clock: draw synchronously instead
+    // of relying on -[MTKView setNeedsDisplay] plumbing.
+    [self drawInMTKView:mtkView];
 }
 
 - (BOOL)hasConfigureSheet
