@@ -1,4 +1,4 @@
-name: Xcode - Build and Analyze
+name: Swift - Build and Analyze
 
 on:
   push:
@@ -94,6 +94,11 @@ jobs:
           test -d "$DEVELOPER_DIR"
           echo "Developer directory: $(xcode-select -p)"
           echo "clang: $(xcrun --find clang)"
+          if ! swiftc=$(xcrun --find swiftc); then
+            echo "::error::swiftc not found; the Command Line Tools must include the Swift compiler"
+            exit 1
+          fi
+          echo "swiftc: $swiftc"
           echo "macOS SDK: $(xcrun --show-sdk-path)"
           echo "Expecting xcodebuild to be unavailable..."
           if xcodebuild -version; then
@@ -163,3 +168,25 @@ jobs:
             fi
             exit 1
           fi
+      - name: Build universal binary with make (x86_64 and arm64)
+        env:
+          DEVELOPER_DIR: /Library/Developer/CommandLineTools
+        shell: bash
+        run: |
+          set -o pipefail
+          # Build both slices, not just the host architecture.  The default
+          # build only compiles the runner's own architecture, so an error
+          # that only affects the other one would otherwise go unnoticed.
+          make clean
+          make ARCHS="x86_64 arm64" 2>&1 | tee universal.log
+          archs=$(lipo -archs build/Release/FractalClock.saver/Contents/MacOS/FractalClock)
+          echo "::notice::universal binary architectures: $archs"
+          for want in x86_64 arm64; do
+            case " $archs " in
+              *" $want "*) ;;
+              *)
+                echo "::error::universal binary is missing the $want slice (got: $archs)"
+                exit 1
+                ;;
+            esac
+          done

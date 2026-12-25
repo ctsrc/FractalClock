@@ -49,10 +49,8 @@
 		AA71A27B00000000000000A1 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B1 /* Metal.framework */; };
 		AA71A27B00000000000000A2 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B2 /* MetalKit.framework */; };
 		AA71A27B00000000000000A3 /* FractalClockShaders.metal in Resources */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B3 /* FractalClockShaders.metal */; };
-		8D255AC70486D3F9007BF209 /* FractalClock_Prefix.pch in Headers */ = {isa = PBXBuildFile; fileRef = 32DBCFA80370C50100C91783 /* FractalClock_Prefix.pch */; };
-		8D255AC80486D3F9007BF209 /* FractalClockView.h in Headers */ = {isa = PBXBuildFile; fileRef = F50079790118B23001CA0E54 /* FractalClockView.h */; };
+		AA71A27B00000000000000A4 /* FractalClockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B4 /* FractalClockView.swift */; };
 		8D255ACA0486D3F9007BF209 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C167DFE841241C02AAC07 /* InfoPlist.strings */; };
-		8D255ACC0486D3F9007BF209 /* FractalClockView.m in Sources */ = {isa = PBXBuildFile; fileRef = F500797A0118B23001CA0E54 /* FractalClockView.m */; };
 		8D255ACE0486D3F9007BF209 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1058C7ADFEA557BF11CA2CBB /* Cocoa.framework */; };
 		8D255ACF0486D3F9007BF209 /* ScreenSaver.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 06F27B2DFFEEEFEF11CA0E56 /* ScreenSaver.framework */; };
 /* End PBXBuildFile section */
@@ -96,11 +94,9 @@
 		3178271D0C0356B400AC2D22 /* shot-2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-2.png"; path = "web/shot-2.png"; sourceTree = "<group>"; };
 		3178271E0C0356B400AC2D22 /* shot-3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-3.png"; path = "web/shot-3.png"; sourceTree = "<group>"; };
 		3178271F0C0356B400AC2D22 /* shot-4.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-4.png"; path = "web/shot-4.png"; sourceTree = "<group>"; };
-		32DBCFA80370C50100C91783 /* FractalClock_Prefix.pch */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FractalClock_Prefix.pch; sourceTree = "<group>"; };
 		8D255AD20486D3F9007BF209 /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		8D255AD30486D3F9007BF209 /* FractalClock.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FractalClock.saver; sourceTree = BUILT_PRODUCTS_DIR; };
-		F50079790118B23001CA0E54 /* FractalClockView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FractalClockView.h; sourceTree = "<group>"; };
-		F500797A0118B23001CA0E54 /* FractalClockView.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FractalClockView.m; sourceTree = "<group>"; };
+		AA71A27B00000000000000B4 /* FractalClockView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FractalClockView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,7 +119,6 @@
 			children = (
 				314594400C02B5AC00F984FC /* Web */,
 				08FB77AFFE84173DC02AAC07 /* Classes */,
-				32DBCFA70370C4F300C91783 /* Other Sources */,
 				089C167CFE841241C02AAC07 /* Resources */,
 				089C1671FE841209C02AAC07 /* Frameworks and Libraries */,
 				19C28FB8FE9D52D311CA2CBB /* Products */,
@@ -152,8 +147,7 @@
 		08FB77AFFE84173DC02AAC07 /* Classes */ = {
 			isa = PBXGroup;
 			children = (
-				F50079790118B23001CA0E54 /* FractalClockView.h */,
-				F500797A0118B23001CA0E54 /* FractalClockView.m */,
+				AA71A27B00000000000000B4 /* FractalClockView.swift */,
 				AA71A27B00000000000000B3 /* FractalClockShaders.metal */,
 			);
 			name = Classes;
@@ -200,34 +194,13 @@
 			name = Web;
 			sourceTree = "<group>";
 		};
-		32DBCFA70370C4F300C91783 /* Other Sources */ = {
-			isa = PBXGroup;
-			children = (
-				32DBCFA80370C50100C91783 /* FractalClock_Prefix.pch */,
-			);
-			name = "Other Sources";
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
-
-/* Begin PBXHeadersBuildPhase section */
-		8D255AC60486D3F9007BF209 /* Headers */ = {
-			isa = PBXHeadersBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				8D255AC70486D3F9007BF209 /* FractalClock_Prefix.pch in Headers */,
-				8D255AC80486D3F9007BF209 /* FractalClockView.h in Headers */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
 		8D255AC50486D3F9007BF209 /* FractalClock */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = EF7AD72D08BB986600CE4634 /* Build configuration list for PBXNativeTarget "FractalClock" */;
 			buildPhases = (
-				8D255AC60486D3F9007BF209 /* Headers */,
 				8D255AC90486D3F9007BF209 /* Resources */,
 				8D255ACB0486D3F9007BF209 /* Sources */,
 				8D255ACD0486D3F9007BF209 /* Frameworks */,
@@ -337,7 +310,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				8D255ACC0486D3F9007BF209 /* FractalClockView.m in Sources */,
+				AA71A27B00000000000000A4 /* FractalClockView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -446,11 +419,11 @@
 				COPY_PHASE_STRIP = NO;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_PRECOMPILE_PREFIX_HEADER = YES;
-				GCC_PREFIX_HEADER = FractalClock_Prefix.pch;
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				PRODUCT_NAME = FractalClock;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
 				WRAPPER_EXTENSION = saver;
 				ZERO_LINK = YES;
 			};
@@ -461,11 +434,11 @@
 			buildSettings = {
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
-				GCC_PRECOMPILE_PREFIX_HEADER = YES;
-				GCC_PREFIX_HEADER = FractalClock_Prefix.pch;
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				PRODUCT_NAME = FractalClock;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
 				WRAPPER_EXTENSION = saver;
 			};
 			name = Release;
@@ -475,12 +448,7 @@
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				GCC_AUTO_VECTORIZATION = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu99;
-				GCC_ENABLE_OBJC_GC = NO;
-				GCC_FAST_MATH = YES;
 				GCC_OPTIMIZATION_LEVEL = 3;
-				GCC_STRICT_ALIASING = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				PREBINDING = NO;
@@ -493,12 +461,7 @@
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
 				MACOSX_DEPLOYMENT_TARGET = 10.15;
-				GCC_AUTO_VECTORIZATION = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu99;
-				GCC_ENABLE_OBJC_GC = NO;
-				GCC_FAST_MATH = YES;
 				GCC_OPTIMIZATION_LEVEL = 3;
-				GCC_STRICT_ALIASING = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				PREBINDING = NO;

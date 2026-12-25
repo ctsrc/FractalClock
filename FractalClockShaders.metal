@@ -7,7 +7,7 @@
 //  only the Xcode Command Line Tools cannot compile it -- the metal
 //  compiler does not ship with the Command Line Tools -- so those builds
 //  copy the source into the bundle instead and the saver compiles it at
-//  runtime with -[MTLLibrary newLibraryWithSource:options:error:].
+//  runtime with MTLDevice.makeLibrary(source:options:).
 //
 //  Copyright (c) 2026. Dedicated to the public domain.
 //
@@ -15,8 +15,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Must match the FCVertex struct in FractalClockView.m: float4 aligns color
-// to 16 bytes, so color starts at offset 16 and the struct is 32 bytes.
+// Must match the FCVertex struct in FractalClockView.swift: float4 aligns
+// color to 16 bytes, so color starts at offset 16 and the struct is 32 bytes.
 struct FCVertex {
     float2 position;
     float4 color;
