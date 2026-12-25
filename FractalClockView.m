@@ -101,6 +101,51 @@ rotateSize(Rotator rotator, NSSize s0)
         s0.width * rotator[1] + s0.height * rotator[0]);
 }
 
+/** Return whether the host is running Catalina or a later version of macOS. */
+
+static BOOL
+FCIsCatalinaOrLater(void)
+{
+    NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
+    return version.majorVersion > 10 ||
+        (version.majorVersion == 10 && version.minorVersion >= 15);
+}
+
+static BOOL
+FCSizeIsEqual(NSSize first, NSSize second)
+{
+    return fabs(first.width - second.width) < 1.0 &&
+        fabs(first.height - second.height) < 1.0;
+}
+
+/** Infer a clock mode from geometry because legacyScreenSaver can report the wrong isPreview value. */
+
+static FCClockMode
+FCClockModeForFrame(NSRect frame)
+{
+    // An empty frame is ambiguous.  Unknown mode uses normal local time rather
+    // than accidentally enabling the preview speed-up.
+    if (frame.size.width <= 0. || frame.size.height <= 0.)
+        return FCClockModeUnknown;
+
+    // Do not mistake a screen-sized view for a thumbnail.  The visible frame
+    // is included because some hosts use it instead of the full screen frame.
+    for (NSScreen *screen in [NSScreen screens]) {
+        if (FCSizeIsEqual(frame.size, [screen frame].size) ||
+            FCSizeIsEqual(frame.size, [screen visibleFrame].size))
+            return FCClockModeFullScreen;
+    }
+
+    // Only classify unambiguously small frames as previews.  Other sizes stay
+    // unknown so that a later resize can resolve them.
+    if (frame.size.width < 400. && frame.size.height < 300.)
+        return FCClockModePreview;
+    if (frame.size.width >= 500. && frame.size.height >= 500.)
+        return FCClockModeFullScreen;
+
+    return FCClockModeUnknown;
+}
+
 /** Return the number of seconds since midnight, local time.  If isPreview is YES, speed time up for more action in the preview window. */
 
 static double
@@ -193,15 +238,59 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
         alphaForDepth[i] = pow(i, -1.0);
 }
 
+- (void)updateClockModeForFrame:(NSRect)frame
+{
+    if (!clockCanInferMode || clockMode != FCClockModeUnknown)
+        return;
+
+    FCClockMode mode = FCClockModeForFrame(frame);
+    if (mode == FCClockModeUnknown)
+        return;
+
+    // Keep the mode for the lifetime of this view.  In particular, a later
+    // full-screen resize must not turn a normal-time clock into a 6x preview.
+    clockMode = mode;
+    clockCanInferMode = NO;
+}
+
 - (id)initWithFrame:(NSRect)frame isPreview:(BOOL)isPreview
 {
-    self = [super initWithFrame:frame isPreview:isPreview];
+    BOOL useGeometry = FCIsCatalinaOrLater();
+    FCClockMode mode;
+    if (!useGeometry) {
+        mode = isPreview ? FCClockModePreview : FCClockModeFullScreen;
+    } else {
+        mode = FCClockModeForFrame(frame);
+        // A host-provided NO is useful evidence for an otherwise ambiguous
+        // frame.  The incorrect YES values are the ones being worked around.
+        if (mode == FCClockModeUnknown && !isPreview)
+            mode = FCClockModeFullScreen;
+    }
+
+    // Pass the corrected value to the superclass as well as using it below.
+    self = [super initWithFrame:frame isPreview:(mode == FCClockModePreview)];
     if (self == nil)
         return nil;
+
+    clockMode = mode;
+    clockCanInferMode = useGeometry && mode == FCClockModeUnknown;
+    [self updateClockModeForFrame:[self frame]];
         
     [self setAnimationTimeInterval:1./FramesPerSecond];
     
     return self;
+}
+
+- (void)setFrame:(NSRect)frame
+{
+    [super setFrame:frame];
+    [self updateClockModeForFrame:frame];
+}
+
+- (void)setFrameSize:(NSSize)size
+{
+    [super setFrameSize:size];
+    [self updateClockModeForFrame:[self frame]];
 }
 
 - (void)dealloc;
@@ -281,7 +370,7 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 
     Rotator r0;
     Rotator r1;
-    NSRect root = getRootAndRotators([self isPreview], bounds, r0, r1);
+    NSRect root = getRootAndRotators(clockMode == FCClockModePreview, bounds, r0, r1);
 
     glLineWidth(2.);
     glBegin(GL_LINES);
