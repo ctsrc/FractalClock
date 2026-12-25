@@ -8,10 +8,12 @@
 
 import AppKit
 import Foundation
+import Darwin
 import Metal
 import MetalKit
 import QuartzCore
 import ScreenSaver
+import simd
 
 // MARK: - Tuning constants
 
@@ -56,12 +58,23 @@ private let alphaForDepth: [Float] = {
 
 // MARK: - Geometry
 
+// Swift 3 and Swift 4 expose the SIMD vectors as float2/float4.  Swift 5
+// also provides the generic SIMD2/SIMD4 names.  Keep the aliases in one
+// place so the same vertex layout is used by every supported compiler.
+#if swift(>=5.0)
+private typealias FCFloat2 = SIMD2<Float>
+private typealias FCFloat4 = SIMD4<Float>
+#else
+private typealias FCFloat2 = float2
+private typealias FCFloat4 = float4
+#endif
+
 /// One vertex of a line-segment triangle.  The layout must match the
 /// FCVertex struct in FractalClockShaders.metal: float4 aligns color to
 /// 16 bytes, so color starts at offset 16 and the struct is 32 bytes.
 private struct FCVertex {
-    var position: SIMD2<Float> // clip space, -1..1
-    var color: SIMD4<Float>
+    var position: FCFloat2 // clip space, -1..1
+    var color: FCFloat4
 }
 
 /// Mutable state for one frame's drawBranch recursion.
@@ -76,7 +89,7 @@ private struct DrawContext {
 
 /// The top half of a rotation matrix for a rotation of `rotation`
 /// (1 = a full revolution), scaled by `scale`: (cos * scale, sin * scale).
-private typealias Rotator = SIMD2<Float>
+private typealias Rotator = FCFloat2
 
 private func makeRotator(_ rotation: Double, _ scale: Double) -> Rotator {
     let radians = 2 * Double.pi * rotation
@@ -122,7 +135,7 @@ private func isCatalinaOrLater() -> Bool {
 }
 
 private func sizeIsEqual(_ first: NSSize, _ second: NSSize) -> Bool {
-    abs(first.width - second.width) < 1.0
+    return abs(first.width - second.width) < 1.0
         && abs(first.height - second.height) < 1.0
 }
 
@@ -137,7 +150,14 @@ private func inferClockMode(for frame: NSRect) -> ClockMode {
 
     // Do not mistake a screen-sized view for a thumbnail.  The visible frame
     // is included because some hosts use it instead of the full screen frame.
-    for screen in NSScreen.screens {
+    // Swift 3 imports +screens as an optional method; Swift 4 makes it a
+    // non-optional property.
+    #if swift(>=4.0)
+    let screens: [NSScreen] = NSScreen.screens
+    #else
+    let screens: [NSScreen] = NSScreen.screens() ?? []
+    #endif
+    for screen in screens {
         if sizeIsEqual(frame.size, screen.frame.size)
             || sizeIsEqual(frame.size, screen.visibleFrame.size) {
             return .fullScreen
@@ -159,12 +179,20 @@ private func inferClockMode(for frame: NSRect) -> ClockMode {
 /// Return the number of seconds since midnight, local time.  If `isPreview`,
 /// speed time up for more action in the preview window.
 private func getNow(_ isPreview: Bool) -> TimeInterval {
-    var now = Date().timeIntervalSince1970
-    var tms = tm()
-    var tt = time_t(now)
-    _ = localtime_r(&tt, &tms)
-    now = Double((Int(tms.tm_hour) * 60 + Int(tms.tm_min)) * 60 + Int(tms.tm_sec))
-        + now.truncatingRemainder(dividingBy: 1)
+    let date = Date()
+    var now = date.timeIntervalSince1970
+    let components = Calendar.current.dateComponents(
+        [.hour, .minute, .second], from: date)
+    // Keep each optional component and each arithmetic step separate.  Some
+    // compilers have difficulty type-checking the combined expression.
+    let hourComponent: Int = components.hour ?? 0
+    let minuteComponent: Int = components.minute ?? 0
+    let secondComponent: Int = components.second ?? 0
+    let hourSeconds: Int = hourComponent * 60 * 60
+    let minuteSeconds: Int = minuteComponent * 60
+    let hourAndMinuteSeconds: Int = hourSeconds + minuteSeconds
+    let secondsSinceMidnight: Int = hourAndMinuteSeconds + secondComponent
+    now = Double(secondsSinceMidnight) + now.truncatingRemainder(dividingBy: 1)
     if isPreview {
         now = (now * 6).truncatingRemainder(dividingBy: 60 * 60 * 24)
     }
@@ -176,7 +204,7 @@ private func getNow(_ isPreview: Bool) -> TimeInterval {
 /// 0 (or 1) is along the positive X axis.  A rotation of 1/4 is along the
 /// positive Y axis.
 private func getRotation(_ now: TimeInterval, _ period: TimeInterval) -> Double {
-    0.25 - now.truncatingRemainder(dividingBy: period) / period
+    return 0.25 - now.truncatingRemainder(dividingBy: period) / period
 }
 
 /// Interpolate between the levels of `phases` as time `now` advances: hold
@@ -186,7 +214,9 @@ private func transition(_ now: TimeInterval, transitionSeconds: TimeInterval,
                         phases: [(TimeInterval, Double)]) -> Double {
     precondition(!phases.isEmpty)
 
-    let totalSeconds = phases.reduce(0.0) { $0 + $1.0 + transitionSeconds }
+    let totalSeconds = phases.reduce(0.0) { partial, phase in
+        return partial + phase.1 + transitionSeconds
+    }
     var modnow = now.truncatingRemainder(dividingBy: totalSeconds)
     let level0 = phases[0].1
 
@@ -201,7 +231,7 @@ private func transition(_ now: TimeInterval, transitionSeconds: TimeInterval,
         if modnow <= transitionSeconds {
             let endLevel = index + 1 < phases.count ? phases[index + 1].1 : level0
             return endLevel + (startLevel - endLevel) *
-                (cos(.pi * modnow / transitionSeconds) + 1) * 0.5
+                (cos(Double.pi * modnow / transitionSeconds) + 1) * 0.5
         }
 
         modnow -= transitionSeconds
@@ -267,16 +297,22 @@ private func emitSegment(_ ctx: inout DrawContext, x1: Float, y1: Float,
 
     // Corners A = p1+n, B = p1-n, C = p2+n, D = p2-n;
     // triangles (A,B,C) and (C,B,D).
-    let ax: Float = x1 + nx, bx: Float = x1 - nx, cx: Float = x2 + nx, dx2: Float = x2 - nx
-    let ay: Float = y1 + ny, by: Float = y1 - ny, cy: Float = y2 + ny, dy2: Float = y2 - ny
+    let ax: Float = x1 + nx
+    let bx: Float = x1 - nx
+    let cx: Float = x2 + nx
+    let dx2: Float = x2 - nx
+    let ay: Float = y1 + ny
+    let by: Float = y1 - ny
+    let cy: Float = y2 + ny
+    let dy2: Float = y2 - ny
     let px: [Float] = [ax, bx, cx, cx, bx, dx2]
     let py: [Float] = [ay, by, cy, cy, by, dy2]
 
     for i in 0..<6 {
         let vertex = ctx.vertices + ctx.count
         ctx.count += 1
-        vertex.pointee.position = SIMD2<Float>(px[i] * ctx.scaleX - 1, py[i] * ctx.scaleY - 1)
-        vertex.pointee.color = SIMD4<Float>(r, g, b, alpha)
+        vertex.pointee.position = FCFloat2(px[i] * ctx.scaleX - 1, py[i] * ctx.scaleY - 1)
+        vertex.pointee.color = FCFloat4(r, g, b, alpha)
     }
 }
 
@@ -377,7 +413,7 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
     // `setFrame:` is the setter of NSView's `frame` property in the imported
     // interface, so the override goes on the property rather than a method.
     override var frame: NSRect {
-        get { super.frame }
+        get { return super.frame }
         set {
             super.frame = newValue
             updateClockMode(for: newValue)
@@ -492,18 +528,23 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
         self.device = device
         commandQueue = device.makeCommandQueue()
 
-        let mtkView = MTKView(frame: bounds, device: device)
-        self.mtkView = mtkView
-        mtkView.autoresizingMask = [.width, .height]
-        mtkView.colorPixelFormat = .bgra8Unorm
-        mtkView.sampleCount = 4 // match the old GL_LINE_SMOOTH antialiasing
-        mtkView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        // Avoid shadowing the mtkView property in Swift 3.
+        let metalView = MTKView(frame: bounds, device: device)
+        self.mtkView = metalView
+        #if swift(>=4.0)
+        metalView.autoresizingMask = [.width, .height]
+        #else
+        metalView.autoresizingMask = [.viewWidthSizable, .viewHeightSizable]
+        #endif
+        metalView.colorPixelFormat = .bgra8Unorm
+        metalView.sampleCount = 4 // match the old GL_LINE_SMOOTH antialiasing
+        metalView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         // animateOneFrame draws synchronously; MTKView must not draw on its own.
-        mtkView.isPaused = true
-        mtkView.delegate = self
-        addSubview(mtkView)
+        metalView.isPaused = true
+        metalView.delegate = self
+        addSubview(metalView)
 
-        if !buildRenderPipeline(for: mtkView) {
+        if !buildRenderPipeline(for: metalView) {
             NSLog("FractalClock: fractal rendering is disabled until this is fixed.")
         }
     }
@@ -519,7 +560,7 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
     }
 
     override var isOpaque: Bool {
-        true
+        return true
     }
 
     func draw(in view: MTKView) {
@@ -568,7 +609,9 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
 
         let drawableWidth = Int(drawableSize.width)
         let drawableHeight = Int(drawableSize.height)
-        if msaaTexture?.width != drawableWidth || msaaTexture?.height != drawableHeight {
+        if msaaTexture == nil
+            || msaaTexture!.width != drawableWidth
+            || msaaTexture!.height != drawableHeight {
             msaaTexture = nil
             let desc = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: view.colorPixelFormat,
@@ -632,15 +675,37 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
                    color: rootColor, ctx: &ctx)
 
         if ctx.count > 0 {
+            #if swift(>=4.0)
+            // Swift 4 added the Range<Int> convenience overload.
             vertexBuffer.didModifyRange(0..<(ctx.count * MemoryLayout<FCVertex>.stride))
+            #else
+            // Swift 3 imports the Objective-C NSRange method directly.
+            vertexBuffer.didModifyRange(NSMakeRange(0, ctx.count * MemoryLayout<FCVertex>.stride))
+            #endif
         }
 
-        guard let commandBuffer = commandQueue.makeCommandBuffer(),
-              let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
+        #if swift(>=4.0)
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
             return
         }
+        #else
+        // Swift 3 imports this method as returning a non-optional buffer.
+        let commandBuffer = commandQueue.makeCommandBuffer()
+        #endif
+        #if swift(>=4.0)
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass) else {
+            return
+        }
+        #else
+        // Swift 3 imports this method as returning a non-optional encoder.
+        let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPass)
+        #endif
         encoder.setRenderPipelineState(pipeline)
+        #if swift(>=4.0)
         encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
+        #else
+        encoder.setVertexBuffer(vertexBuffer, offset: 0, at: 0)
+        #endif
         if ctx.count > 0 {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ctx.count)
         }
@@ -697,11 +762,23 @@ final class FractalClockView: ScreenSaverView, MTKViewDelegate {
         draw(in: mtkView)
     }
 
+    // The 10.12 SDK declares these as methods; newer SDKs declare them as
+    // properties.  Keep the overrides explicit in both importer forms.
+    #if swift(>=4.0)
     override var hasConfigureSheet: Bool {
-        false
+        return false
     }
 
     override var configureSheet: NSWindow? {
-        nil
+        return nil
     }
+    #else
+    override func hasConfigureSheet() -> Bool {
+        return false
+    }
+
+    override func configureSheet() -> NSWindow? {
+        return nil
+    }
+    #endif
 }
