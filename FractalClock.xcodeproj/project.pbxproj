@@ -46,7 +46,9 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
-		315EBC4B0C00C23200D58D12 /* OpenGL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 315EBC4A0C00C23200D58D12 /* OpenGL.framework */; };
+		AA71A27B00000000000000A1 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B1 /* Metal.framework */; };
+		AA71A27B00000000000000A2 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B2 /* MetalKit.framework */; };
+		AA71A27B00000000000000A3 /* FractalClockShaders.metal in Resources */ = {isa = PBXBuildFile; fileRef = AA71A27B00000000000000B3 /* FractalClockShaders.metal */; };
 		8D255AC70486D3F9007BF209 /* FractalClock_Prefix.pch in Headers */ = {isa = PBXBuildFile; fileRef = 32DBCFA80370C50100C91783 /* FractalClock_Prefix.pch */; };
 		8D255AC80486D3F9007BF209 /* FractalClockView.h in Headers */ = {isa = PBXBuildFile; fileRef = F50079790118B23001CA0E54 /* FractalClockView.h */; };
 		8D255ACA0486D3F9007BF209 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 089C167DFE841241C02AAC07 /* InfoPlist.strings */; };
@@ -87,7 +89,9 @@
 		1058C7ADFEA557BF11CA2CBB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = /System/Library/Frameworks/Cocoa.framework; sourceTree = "<absolute>"; };
 		314594330C02B5A500F984FC /* index.html */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.html; name = index.html; path = web/index.html; sourceTree = "<group>"; };
 		314594340C02B5A500F984FC /* saver.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = saver.png; path = web/saver.png; sourceTree = "<group>"; };
-		315EBC4A0C00C23200D58D12 /* OpenGL.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGL.framework; path = /System/Library/Frameworks/OpenGL.framework; sourceTree = "<absolute>"; };
+		AA71A27B00000000000000B3 /* FractalClockShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = FractalClockShaders.metal; sourceTree = "<group>"; };
+		AA71A27B00000000000000B1 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = /System/Library/Frameworks/Metal.framework; sourceTree = "<absolute>"; };
+		AA71A27B00000000000000B2 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = /System/Library/Frameworks/MetalKit.framework; sourceTree = "<absolute>"; };
 		3178271C0C0356B400AC2D22 /* shot-1.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-1.png"; path = "web/shot-1.png"; sourceTree = "<group>"; };
 		3178271D0C0356B400AC2D22 /* shot-2.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-2.png"; path = "web/shot-2.png"; sourceTree = "<group>"; };
 		3178271E0C0356B400AC2D22 /* shot-3.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "shot-3.png"; path = "web/shot-3.png"; sourceTree = "<group>"; };
@@ -106,7 +110,8 @@
 			files = (
 				8D255ACE0486D3F9007BF209 /* Cocoa.framework in Frameworks */,
 				8D255ACF0486D3F9007BF209 /* ScreenSaver.framework in Frameworks */,
-				315EBC4B0C00C23200D58D12 /* OpenGL.framework in Frameworks */,
+				AA71A27B00000000000000A1 /* Metal.framework in Frameworks */,
+				AA71A27B00000000000000A2 /* MetalKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -149,6 +154,7 @@
 			children = (
 				F50079790118B23001CA0E54 /* FractalClockView.h */,
 				F500797A0118B23001CA0E54 /* FractalClockView.m */,
+				AA71A27B00000000000000B3 /* FractalClockShaders.metal */,
 			);
 			name = Classes;
 			sourceTree = "<group>";
@@ -156,7 +162,8 @@
 		1058C7ACFEA557BF11CA2CBB /* Linked Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				315EBC4A0C00C23200D58D12 /* OpenGL.framework */,
+				AA71A27B00000000000000B1 /* Metal.framework */,
+				AA71A27B00000000000000B2 /* MetalKit.framework */,
 				1058C7ADFEA557BF11CA2CBB /* Cocoa.framework */,
 				06F27B2DFFEEEFEF11CA0E56 /* ScreenSaver.framework */,
 			);
@@ -262,6 +269,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8D255ACA0486D3F9007BF209 /* InfoPlist.strings in Resources */,
+				AA71A27B00000000000000A3 /* FractalClockShaders.metal in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

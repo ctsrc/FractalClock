@@ -8,16 +8,21 @@
 
 #import <ScreenSaver/ScreenSaver.h>
 
-
+/** The host (legacyScreenSaver on modern macOS) cannot always be trusted to
+ report the correct isPreview flag, so the saver infers a clock mode from the
+ view geometry instead. */
 typedef enum {
     FCClockModeUnknown = 0,
     FCClockModePreview,
     FCClockModeFullScreen
 } FCClockMode;
 
-@interface FractalClockView : ScreenSaverView 
+/** FractalClock is a ScreenSaver that displays a clock whose hands are the
+ root of a fractal.  Each frame is rendered with Metal: an MTKView subview
+ hosts the drawing, fed by FractalClockShaders.metal.
+ */
+@interface FractalClockView : ScreenSaverView
 {
-    NSOpenGLContext* glContext;
     FCClockMode clockMode;
     BOOL clockCanInferMode;
 }
