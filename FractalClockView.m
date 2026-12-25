@@ -132,7 +132,8 @@ rotateSize(Rotator rotator, NSSize s0)
         s0.width * rotator[1] + s0.height * rotator[0]);
 }
 
-/** Return whether the host is running Catalina or a later version of macOS. */
+/** Return whether the host is running Catalina or a later version of macOS.
+    Older hosts (El Capitan through Mojave) get the legacy isPreview flag. */
 
 static BOOL
 FCIsCatalinaOrLater(void)
@@ -608,7 +609,10 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     NSUInteger needed = maxVertices * sizeof(FCVertex);
     if (vertexBuffer == nil || vertexBuffer.length < needed) {
         [vertexBuffer release];
-        vertexBuffer = [device newBufferWithLength:needed options:MTLResourceStorageModeManaged];
+        // Shared storage is the one mode every Metal device supports (including
+        // the integrated GPUs of older Macs such as El Capitan-era hardware), and
+        // unlike Managed it needs no explicit CPU->GPU synchronization.
+        vertexBuffer = [device newBufferWithLength:needed options:MTLResourceStorageModeShared];
         if (vertexBuffer == nil)
             return;
     }
@@ -624,7 +628,7 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     static float rootColor[3] = { 1, 1, 1 };
     drawBranch(&root, r0, r1, 0, targetDepth, rootColor, &ctx);
 
-    if (ctx.count > 0)
+    if (ctx.count > 0 && vertexBuffer.storageMode == MTLStorageModeManaged)
         [vertexBuffer didModifyRange:NSMakeRange(0, ctx.count * sizeof(FCVertex))];
 
     id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];

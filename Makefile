@@ -18,8 +18,10 @@
 CONFIG        ?= Release
 PRODUCT_NAME  := FractalClock
 
-# Match the Xcode project's deployment target; default to the host arch.
-DEPLOYMENT_TARGET ?= 10.15
+# Lowest macOS version the saver runs on (El Capitan).  Metal and MetalKit are
+# available from 10.11; newer hosts run the same binary unchanged.  Keep this in
+# sync with the minimum the code is tested against.
+DEPLOYMENT_TARGET ?= 10.11
 ARCHS             ?= $(shell uname -m)
 ARCHFLAGS         := $(foreach arch,$(ARCHS),-arch $(arch))
 
@@ -74,7 +76,7 @@ build/$(CONFIG)/%.o: %.m $(HEADERS)
 $(EXECUTABLE): $(OBJECTS)
 	$(NEED_TOOLS)
 	@mkdir -p "$(dir $@)"
-	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
+	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -mmacosx-version-min=$(DEPLOYMENT_TARGET) -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
 
 $(INFO_PLIST): Info.plist
 	@mkdir -p "$(dir $@)"
