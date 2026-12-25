@@ -14,12 +14,25 @@
 #
 #   make ARCHS="x86_64 arm64"    build a universal binary (default: host arch)
 #   make CODESIGN_IDENTITY="..." sign with a specific identity (default: ad-hoc)
+#   make DEPLOYMENT_TARGET=10.15  override the minimum macOS version (default:
+#                                 10.11 on El Capitan..Mojave, 10.15 otherwise)
 
 CONFIG        ?= Release
 PRODUCT_NAME  := FractalClock
 
-# Match the Xcode project's deployment target; default to the host arch.
-DEPLOYMENT_TARGET ?= 10.15
+# The deployment target defaults to the oldest macOS release this build
+# supports on the host: 10.11 (El Capitan) through 10.14 hosts, and the Xcode
+# project's 10.15 on Catalina and later.  Passing DEPLOYMENT_TARGET=... overrides
+# it.  Both compile and link use the same target so the objects and the bundle
+# agree.
+HOST_MACOS_MAJOR_MINOR := $(shell sw_vers -productVersion 2>/dev/null | cut -d. -f1,2)
+ifneq ($(filter 10.11 10.12 10.13 10.14,$(HOST_MACOS_MAJOR_MINOR)),)
+DEFAULT_DEPLOYMENT_TARGET := 10.11
+else
+DEFAULT_DEPLOYMENT_TARGET := 10.15
+endif
+DEPLOYMENT_TARGET ?= $(DEFAULT_DEPLOYMENT_TARGET)
+DEPLOYMENT_FLAGS  := -mmacosx-version-min=$(DEPLOYMENT_TARGET)
 ARCHS             ?= $(shell uname -m)
 ARCHFLAGS         := $(foreach arch,$(ARCHS),-arch $(arch))
 
@@ -40,7 +53,7 @@ else
 OPTFLAGS := -O3
 endif
 WARNFLAGS   := -Wreturn-type -Wunused-variable
-COMMONFLAGS := -std=gnu99 -mmacosx-version-min=$(DEPLOYMENT_TARGET) -fno-objc-arc -ffast-math -fstrict-aliasing $(WARNFLAGS) $(OPTFLAGS)
+COMMONFLAGS := -std=gnu99 $(DEPLOYMENT_FLAGS) -fno-objc-arc -ffast-math -fstrict-aliasing $(WARNFLAGS) $(OPTFLAGS)
 FRAMEWORKS  := -framework Cocoa -framework ScreenSaver -framework OpenGL
 
 CODESIGN_IDENTITY ?= -
@@ -70,7 +83,7 @@ build/$(CONFIG)/%.o: %.m $(HEADERS)
 $(EXECUTABLE): $(OBJECTS)
 	$(NEED_TOOLS)
 	@mkdir -p "$(dir $@)"
-	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
+	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" $(DEPLOYMENT_FLAGS) -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
 
 $(INFO_PLIST): Info.plist
 	@mkdir -p "$(dir $@)"
