@@ -259,6 +259,7 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     id<MTLCommandQueue> commandQueue;
     id<MTLRenderPipelineState> pipeline;
     id<MTLBuffer> vertexBuffer; // MTLBuffer is a protocol, not a class
+    id<MTLTexture> msaaTexture; // cached at drawable size for the 4x resolve
 }
 @end
 
@@ -287,6 +288,7 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     mtkView.delegate = nil;
     [mtkView release];
     [vertexBuffer release];
+    [msaaTexture release];
     [pipeline release];
     [commandQueue release];
     [device release];
@@ -422,7 +424,12 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 
 - (void)drawInMTKView:(MTKView *)view
 {
-    static BOOL loggedNoPipeline, loggedBadBounds, loggedNoDrawable, loggedFirstFrame;
+    static BOOL loggedNoPipeline, loggedBadBounds, loggedNoDrawable, loggedNoMsaa;
+    static NSUInteger frameNumber;
+
+    ++frameNumber;
+    if (frameNumber <= 5 || frameNumber % 48 == 0)
+        NSLog(@"FractalClock: frame %lu start", (unsigned long)frameNumber);
 
     if (pipeline == nil || commandQueue == nil) {
         // startAnimation hasn't built the pipeline (or there is no Metal device).
@@ -442,16 +449,60 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
         return;
     }
 
-    MTLRenderPassDescriptor *renderPass = view.currentRenderPassDescriptor;
-    id<CAMetalDrawable> drawable = view.currentDrawable;
-    if (renderPass == nil || drawable == nil) {
+    // Manage the CAMetalLayer drawable directly.  MTKView's
+    // currentDrawable/currentRenderPassDescriptor belong to the view's own
+    // display cycle, which never runs while the view is paused and drawing is
+    // driven synchronously from animateOneFrame -- going through them again
+    // after the first frame is what left the saver frozen on frame one.
+    CAMetalLayer *layer = (CAMetalLayer *)view.layer;
+    CGFloat scale = layer.contentsScale;
+    if (scale <= 0)
+        scale = 1.0;
+    CGSize drawableSize = CGSizeMake(bounds.size.width * scale, bounds.size.height * scale);
+    if (layer.drawableSize.width != drawableSize.width || layer.drawableSize.height != drawableSize.height)
+        layer.drawableSize = drawableSize;
+
+    if (msaaTexture == nil
+        || msaaTexture.width != (NSUInteger)drawableSize.width
+        || msaaTexture.height != (NSUInteger)drawableSize.height) {
+        [msaaTexture release];
+        msaaTexture = nil;
+        MTLTextureDescriptor *desc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:view.colorPixelFormat
+                                         width:(NSUInteger)drawableSize.width
+                                        height:(NSUInteger)drawableSize.height
+                                     mipmapped:NO];
+        desc.textureType = MTLTextureType2DMultisample;
+        desc.sampleCount = view.sampleCount;
+        desc.usage = MTLTextureUsageRenderTarget;
+        desc.storageMode = MTLStorageModePrivate;
+        msaaTexture = [device newTextureWithDescriptor:desc];
+        if (msaaTexture == nil) {
+            if (!loggedNoMsaa) {
+                loggedNoMsaa = YES;
+                NSLog(@"FractalClock: could not create %lux%lu MSAA texture",
+                    (unsigned long)drawableSize.width, (unsigned long)drawableSize.height);
+            }
+            return;
+        }
+    }
+
+    id<CAMetalDrawable> drawable = [layer nextDrawable];
+    if (drawable == nil) {
         if (!loggedNoDrawable) {
             loggedNoDrawable = YES;
-            NSLog(@"FractalClock: not drawing (no drawable; view frame %g x %g)",
-                view.frame.size.width, view.frame.size.height);
+            NSLog(@"FractalClock: not drawing (no drawable; layer %g x %g)",
+                layer.drawableSize.width, layer.drawableSize.height);
         }
         return;
     }
+
+    MTLRenderPassDescriptor *renderPass = [MTLRenderPassDescriptor renderPassDescriptor];
+    renderPass.colorAttachments[0].texture = msaaTexture;
+    renderPass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    renderPass.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+    renderPass.colorAttachments[0].clearColor = MTLClearColorMake(0., 0., 0., 1.);
+    renderPass.colorAttachments[0].resolveTexture = drawable.texture;
 
     NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
@@ -501,11 +552,9 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     // The old renderer called glFinish() and timed the frame the same way.
     [commandBuffer waitUntilCompleted];
 
-    if (!loggedFirstFrame) {
-        loggedFirstFrame = YES;
-        NSLog(@"FractalClock: rendered first frame (%lu vertices, bounds %g x %g)",
-            (unsigned long)ctx.count, bounds.size.width, bounds.size.height);
-    }
+    if (frameNumber <= 5 || frameNumber % 48 == 0)
+        NSLog(@"FractalClock: frame %lu done (%lu vertices)",
+            (unsigned long)frameNumber, (unsigned long)ctx.count);
 
     NSTimeInterval endTime = [NSDate timeIntervalSinceReferenceDate];
 
