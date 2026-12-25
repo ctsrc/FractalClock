@@ -9,9 +9,17 @@
 #import <ScreenSaver/ScreenSaver.h>
 
 
+typedef enum {
+    FCClockModeUnknown = 0,
+    FCClockModePreview,
+    FCClockModeFullScreen
+} FCClockMode;
+
 @interface FractalClockView : ScreenSaverView 
 {
     NSOpenGLContext* glContext;
+    FCClockMode clockMode;
+    BOOL clockCanInferMode;
 }
 
 @end
