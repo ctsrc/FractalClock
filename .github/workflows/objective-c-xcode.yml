@@ -11,6 +11,9 @@ jobs:
   build:
     name: Build and analyse default scheme using xcodebuild command
     runs-on: macos-latest
+    permissions:
+      contents: read
+      pull-requests: write
 
     steps:
       - name: Checkout
@@ -24,11 +27,55 @@ jobs:
       - name: Build
         env:
           scheme: ${{ 'default' }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ $scheme = default ]; then scheme=$(cat default); fi
           if [ "`ls -A | grep -i \\.xcworkspace\$`" ]; then filetype_parameter="workspace" && file_to_build="`ls -A | grep -i \\.xcworkspace\$`"; else filetype_parameter="project" && file_to_build="`ls -A | grep -i \\.xcodeproj\$`"; fi
           file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          xcodebuild clean build analyze -scheme "$scheme" -"$filetype_parameter" "$file_to_build" | xcpretty && exit ${PIPESTATUS[0]}
+          xcodebuild clean build analyze -scheme "$scheme" -"$filetype_parameter" "$file_to_build" 2>&1 | tee xcodebuild.log | xcpretty
+          status=${PIPESTATUS[0]}
+          # Surface compiler warnings as annotations; clang prints
+          # "N warnings generated." only when there are warnings.
+          if grep -q 'warnings generated' xcodebuild.log; then
+            echo "::warning::the build emitted compiler warnings:"
+            while IFS= read -r line || [ -n "$line" ]; do
+              case "$line" in
+                *warning:*)
+                  esc=${line//%/%25}
+                  esc=${esc//$'\r'/%0D}
+                  printf '%s\n' "::warning::$esc" || true
+                  ;;
+              esac
+            done < xcodebuild.log
+          else
+            echo "::notice::zero compiler warnings"
+          fi
+          if [ "$status" -ne 0 ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+              [ -n "$line" ] || continue
+              case "$line" in
+                *error:*)
+                  esc=${line//%/%25}
+                  esc=${esc//$'\r'/%0D}
+                  printf '%s\n' "::error::$esc" || true
+                  ;;
+              esac
+            done < xcodebuild.log
+            if [ -n "${PR_NUMBER:-}" ] && [ -n "${GH_TOKEN:-}" ]; then
+              {
+                echo "### \`xcodebuild\` output (exit=$status)"
+                echo
+                echo '```'
+                cat xcodebuild.log
+                echo '```'
+              } > comment.md
+              gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+                -f body="$(cat comment.md)" \
+                || echo "::error::failed to post xcodebuild.log comment"
+            fi
+          fi
+          exit $status
 
   command-line-tools:
     name: Build with make using only the Xcode Command Line Tools
@@ -79,6 +126,22 @@ jobs:
           make 2>&1 | tee make.log || mstat=$?
           make install 2>&1 | tee -a make.log || istat=$?
           echo "::notice::make exit=$mstat, make install exit=$istat"
+          # Surface compiler warnings as annotations; clang prints
+          # "N warnings generated." only when there are warnings.
+          if grep -q 'warnings generated' make.log; then
+            echo "::warning::the build emitted compiler warnings:"
+            while IFS= read -r line || [ -n "$line" ]; do
+              case "$line" in
+                *warning:*)
+                  esc=${line//%/%25}
+                  esc=${esc//$'\r'/%0D}
+                  printf '%s\n' "::warning::$esc" || true
+                  ;;
+              esac
+            done < make.log
+          else
+            echo "::notice::zero compiler warnings"
+          fi
           if [ "$mstat" -ne 0 ] || [ "$istat" -ne 0 ]; then
             while IFS= read -r line || [ -n "$line" ]; do
               [ -n "$line" ] || continue

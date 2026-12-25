@@ -7,14 +7,24 @@
 //
 
 #import "FractalClockView.h"
+// MetalKit does not pull in every Metal header (MTLBuffer, for one, is not
+// declared transitively), so import the Metal umbrella explicitly.
+#import <Metal/Metal.h>
+#import <MetalKit/MetalKit.h>
+// CAMetalDrawable (MTKView's currentDrawable) lives in QuartzCore.
+#import <QuartzCore/CAMetalLayer.h>
+#import <simd/simd.h>
 #import <math.h>
 #import <time.h>
-#import <OpenGL/gl.h>
 #import <stdarg.h>
 
 #define MaxDepth 32 // Far too big for any mortal computer
 #define FramesPerSecond 24.
 #define ColorAdjustment 0.85
+#define LineWidth 2.0 // in points, as the old glLineWidth(2.) call specified
+
+// Bounds the per-frame vertex buffer for absurdly large displays.
+#define MaxAllocatedDepth 16
 
 // I use these variables to track CPU usage and tune the recursion depth accordingly.
 static NSTimeInterval accumulatedSeconds;
@@ -26,6 +36,27 @@ static double totalPixelCount;
 
 typedef float Rotator[2];
 float alphaForDepth[MaxDepth];
+
+// One vertex of a line-segment triangle.  The layout must match the
+// FCVertex struct in FractalClockShaders.metal: float4 aligns color to 16
+// bytes, so the struct is 32 bytes.
+typedef struct {
+    vector_float2 position; // clip space, -1..1
+    vector_float4 color;
+} FCVertex;
+
+_Static_assert(sizeof(vector_float2) == 8, "FCVertex layout changed");
+_Static_assert(sizeof(FCVertex) == 32, "FCVertex layout changed");
+
+// Mutable state for one frame's drawBranch recursion.
+typedef struct {
+    FCVertex *vertices;
+    NSUInteger count;
+    NSUInteger capacity;
+    float halfWidth; // line half-width in points
+    float scaleX;    // points -> clip space
+    float scaleY;
+} FCDrawContext;
 
 static double
 transition(double now, double transitionSeconds, ...)
@@ -195,8 +226,44 @@ getRootAndRotators(BOOL isPreview, NSRect bounds, Rotator r0, Rotator r1)
     return root;
 }
 
+/** Append one line segment as two triangles (6 vertices).  Each triangle carries one color and one alpha, exactly as the old glColor4f + GL_LINES pair emitted per segment; the pipeline blends them with GL_SRC_ALPHA/ONE_MINUS_SRC_ALPHA semantics. */
+
 static void
-drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned int depthLeft, float* color)
+emitSegment(FCDrawContext *ctx, float x1, float y1, float x2, float y2, const float *color, float alpha)
+{
+    if (ctx->count + 6 > ctx->capacity)
+        return;
+
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    float length = sqrtf(dx * dx + dy * dy);
+    if (length < 1e-6)
+        return;
+
+    // Perpendicular offset for the 2-point-wide line.
+    float nx = -dy / length * ctx->halfWidth;
+    float ny = dx / length * ctx->halfWidth;
+
+    float r = color[0], g = color[1], b = color[2];
+
+    // Corners A = p1+n, B = p1-n, C = p2+n, D = p2-n;
+    // triangles (A,B,C) and (C,B,D).
+    float px[6] = { x1+nx, x1-nx, x2+nx, x2+nx, x1-nx, x2-nx };
+    float py[6] = { y1+ny, y1-ny, y2+ny, y2+ny, y1-ny, y2-ny };
+
+    for (int i = 0; i < 6; ++i) {
+        FCVertex *v = &ctx->vertices[ctx->count++];
+        v->position.x = px[i] * ctx->scaleX - 1.f;
+        v->position.y = py[i] * ctx->scaleY - 1.f;
+        v->color[0] = r;
+        v->color[1] = g;
+        v->color[2] = b;
+        v->color[3] = alpha;
+    }
+}
+
+static void
+drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned int depthLeft, float* color, FCDrawContext *ctx)
 {
     NSPoint p2 = NSMakePoint(
             line->origin.x + line->size.width,
@@ -211,23 +278,35 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
         newLine.size = rotateSize(r0, line->size);
         newColor[0] = ColorAdjustment * color[0];
         newColor[2] = .1 + ColorAdjustment * color[2];
-        drawBranch(&newLine, r0, r1, depth + 1, depthLeft - 1, newColor);
+        drawBranch(&newLine, r0, r1, depth + 1, depthLeft - 1, newColor, ctx);
 
         newLine.size = rotateSize(r1, line->size);
         newColor[0] = .1 + ColorAdjustment * color[0];
         newColor[2] = ColorAdjustment * color[2];
-        drawBranch(&newLine, r0, r1, depth + 1, depthLeft - 1, newColor);
+        drawBranch(&newLine, r0, r1, depth + 1, depthLeft - 1, newColor, ctx);
     }
 
-    glColor4f(color[0], color[1], color[2], alphaForDepth[depth]);
     if (depth == 0) {
-        glVertex2f(
+        // The root branch starts at the center of the bounds, not its corner.
+        emitSegment(ctx,
             line->origin.x + line->size.width * .5,
-            line->origin.y + line->size.height * .5);
+            line->origin.y + line->size.height * .5,
+            p2.x, p2.y, color, alphaForDepth[depth]);
     } else
-        glVertex2f(line->origin.x, line->origin.y);
-    glVertex2f(p2.x, p2.y);
+        emitSegment(ctx, line->origin.x, line->origin.y, p2.x, p2.y,
+            color, alphaForDepth[depth]);
 }
+
+@interface FractalClockView () <MTKViewDelegate>
+{
+    MTKView *mtkView;
+    id<MTLDevice> device;
+    id<MTLCommandQueue> commandQueue;
+    id<MTLRenderPipelineState> pipeline;
+    id<MTLBuffer> vertexBuffer; // MTLBuffer is a protocol, not a class
+    id<MTLTexture> msaaTexture; // cached at drawable size for the 4x resolve
+}
+@end
 
 @implementation FractalClockView
 
@@ -295,8 +374,89 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
 
 - (void)dealloc;
 {
-    [glContext release];
+    mtkView.delegate = nil;
+    [mtkView release];
+    [vertexBuffer release];
+    [msaaTexture release];
+    [pipeline release];
+    [commandQueue release];
+    [device release];
     [super dealloc];
+}
+
+- (BOOL)buildRenderPipeline
+{
+    // A screen saver runs inside a host application, so +[NSBundle mainBundle]
+    // is the host's bundle.  This saver's own bundle holds the shader.
+    NSBundle *bundle = [NSBundle bundleForClass:[self class]];
+    NSError *error = nil;
+    id<MTLLibrary> library = nil;
+
+    // Xcode builds compile FractalClockShaders.metal into default.metallib.
+    NSString *libraryPath = [bundle pathForResource:@"default" ofType:@"metallib"];
+    if (libraryPath != nil) {
+        library = [device newLibraryWithFile:libraryPath error:&error];
+        if (library == nil)
+            NSLog(@"FractalClock: could not load %@: %@", libraryPath, error);
+    }
+
+    if (library == nil) {
+        // Builds with only the Xcode Command Line Tools ship the shader as
+        // source instead -- the metal compiler does not come with the Command
+        // Line Tools -- so compile it here, once, on first use.
+        NSString *shaderPath = [bundle pathForResource:@"FractalClockShaders" ofType:@"metal"];
+        if (shaderPath == nil) {
+            NSLog(@"FractalClock: neither default.metallib nor FractalClockShaders.metal is in %@", bundle.bundlePath);
+            return NO;
+        }
+
+        NSString *source = [NSString stringWithContentsOfFile:shaderPath encoding:NSUTF8StringEncoding error:&error];
+        if (source == nil) {
+            NSLog(@"FractalClock: could not read %@: %@", shaderPath, error);
+            return NO;
+        }
+
+        library = [device newLibraryWithSource:source options:nil error:&error];
+        if (library == nil) {
+            NSLog(@"FractalClock: could not compile FractalClockShaders.metal: %@", error);
+            return NO;
+        }
+    }
+
+    id<MTLFunction> vertexFunction = [library newFunctionWithName:@"fc_vertex"];
+    id<MTLFunction> fragmentFunction = [library newFunctionWithName:@"fc_fragment"];
+    [library release];
+    if (vertexFunction == nil || fragmentFunction == nil) {
+        NSLog(@"FractalClock: the shader must define fc_vertex and fc_fragment");
+        [vertexFunction release];
+        [fragmentFunction release];
+        return NO;
+    }
+
+    MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
+    descriptor.label = @"FractalClock";
+    descriptor.vertexFunction = vertexFunction;
+    descriptor.fragmentFunction = fragmentFunction;
+    descriptor.colorAttachments[0].pixelFormat = mtkView.colorPixelFormat;
+    descriptor.sampleCount = mtkView.sampleCount;
+    // Same blending as the old glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA).
+    descriptor.colorAttachments[0].blendingEnabled = YES;
+    descriptor.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
+    descriptor.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+    descriptor.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+    descriptor.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
+    descriptor.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
+    descriptor.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+
+    pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+    [descriptor release];
+    [vertexFunction release];
+    [fragmentFunction release];
+    if (pipeline == nil) {
+        NSLog(@"FractalClock: could not create the render pipeline: %@", error);
+        return NO;
+    }
+    return YES;
 }
 
 - (void)startAnimation
@@ -311,24 +471,29 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     accumulatedFrames = 0;
     accumulatedSeconds = 0;
 
-    if (glContext != nil)
+    if (mtkView != nil)
         return;
 
-    glContext = [[NSOpenGLContext alloc] initWithFormat:[NSOpenGLView defaultPixelFormat] shareContext:nil];
-    [glContext setView:self];
-    
-    [glContext makeCurrentContext];
+    device = MTLCreateSystemDefaultDevice();
+    if (device == nil) {
+        NSLog(@"FractalClock: this machine has no Metal device; the saver will show nothing.");
+        return;
+    }
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_DITHER);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER, 1./255);
-    
-    glHint(GL_LINE_SMOOTH_HINT, GL_NICEST);
-    glEnable(GL_LINE_SMOOTH);
+    commandQueue = [device newCommandQueue];
+
+    mtkView = [[MTKView alloc] initWithFrame:[self bounds] device:device];
+    mtkView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    mtkView.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
+    mtkView.sampleCount = 4; // match the old GL_LINE_SMOOTH antialiasing
+    mtkView.clearColor = MTLClearColorMake(0., 0., 0., 1.);
+    // animateOneFrame draws synchronously; MTKView must not draw on its own.
+    mtkView.paused = YES;
+    mtkView.delegate = self;
+    [self addSubview:mtkView];
+
+    if (![self buildRenderPipeline])
+        NSLog(@"FractalClock: fractal rendering is disabled until this is fixed.");
 }
 
 - (void)stopAnimation
@@ -346,40 +511,143 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     return YES;
 }
 
-- (void)drawRect:(NSRect)rect
+- (void)drawInMTKView:(MTKView *)view
 {
-    if (glContext == nil) {
-        // startAnimation hasn't been called yet.
+    static BOOL loggedNoPipeline, loggedBadBounds, loggedNoDrawable, loggedNoMsaa;
+    static NSUInteger frameNumber;
+
+    ++frameNumber;
+    if (frameNumber <= 5 || frameNumber % 48 == 0)
+        NSLog(@"FractalClock: frame %lu start", (unsigned long)frameNumber);
+
+    if (pipeline == nil || commandQueue == nil) {
+        // startAnimation hasn't built the pipeline (or there is no Metal device).
+        if (!loggedNoPipeline) {
+            loggedNoPipeline = YES;
+            NSLog(@"FractalClock: not drawing (pipeline=%@ commandQueue=%@)", pipeline, commandQueue);
+        }
         return;
     }
-    [glContext makeCurrentContext];
-
-    NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
     NSRect bounds = [self bounds];
+    if (bounds.size.width < 1 || bounds.size.height < 1) {
+        if (!loggedBadBounds) {
+            loggedBadBounds = YES;
+            NSLog(@"FractalClock: not drawing (saver bounds %g x %g)", bounds.size.width, bounds.size.height);
+        }
+        return;
+    }
 
-    glViewport(0, 0, bounds.size.width, bounds.size.height);
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glOrtho(0, bounds.size.width, 0, bounds.size.height, 0, 1);
-    
-    glClearColor(0., 0., 0., 1.);
-    glClear(GL_COLOR_BUFFER_BIT);
-    
-    static float rootColor[3] = { 1, 1, 1 };
+    // Manage the CAMetalLayer drawable directly.  MTKView's
+    // currentDrawable/currentRenderPassDescriptor belong to the view's own
+    // display cycle, which never runs while the view is paused and drawing is
+    // driven synchronously from animateOneFrame -- going through them again
+    // after the first frame is what left the saver frozen on frame one.
+    CAMetalLayer *layer = (CAMetalLayer *)view.layer;
+    CGFloat scale = layer.contentsScale;
+    if (scale <= 0)
+        scale = 1.0;
+    CGSize drawableSize = CGSizeMake(bounds.size.width * scale, bounds.size.height * scale);
+    if (layer.drawableSize.width != drawableSize.width || layer.drawableSize.height != drawableSize.height)
+        layer.drawableSize = drawableSize;
+
+    if (msaaTexture == nil
+        || msaaTexture.width != (NSUInteger)drawableSize.width
+        || msaaTexture.height != (NSUInteger)drawableSize.height) {
+        [msaaTexture release];
+        msaaTexture = nil;
+        MTLTextureDescriptor *desc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:view.colorPixelFormat
+                                         width:(NSUInteger)drawableSize.width
+                                        height:(NSUInteger)drawableSize.height
+                                     mipmapped:NO];
+        desc.textureType = MTLTextureType2DMultisample;
+        desc.sampleCount = view.sampleCount;
+        desc.usage = MTLTextureUsageRenderTarget;
+        desc.storageMode = MTLStorageModePrivate;
+        msaaTexture = [device newTextureWithDescriptor:desc];
+        if (msaaTexture == nil) {
+            if (!loggedNoMsaa) {
+                loggedNoMsaa = YES;
+                NSLog(@"FractalClock: could not create %lux%lu MSAA texture",
+                    (unsigned long)drawableSize.width, (unsigned long)drawableSize.height);
+            }
+            return;
+        }
+    }
+
+    id<CAMetalDrawable> drawable = [layer nextDrawable];
+    if (drawable == nil) {
+        if (!loggedNoDrawable) {
+            loggedNoDrawable = YES;
+            NSLog(@"FractalClock: not drawing (no drawable; layer %g x %g)",
+                layer.drawableSize.width, layer.drawableSize.height);
+        }
+        return;
+    }
+
+    MTLRenderPassDescriptor *renderPass = [MTLRenderPassDescriptor renderPassDescriptor];
+    renderPass.colorAttachments[0].texture = msaaTexture;
+    renderPass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    renderPass.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+    renderPass.colorAttachments[0].clearColor = MTLClearColorMake(0., 0., 0., 1.);
+    renderPass.colorAttachments[0].resolveTexture = drawable.texture;
+
+    NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
     Rotator r0;
     Rotator r1;
     NSRect root = getRootAndRotators(clockMode == FCClockModePreview, bounds, r0, r1);
 
-    glLineWidth(2.);
-    glBegin(GL_LINES);
-        drawBranch(&root, r0, r1, 0, targetDepth, rootColor);
-    glEnd();
-    glFlush();
-    glFinish();
-    
-    accumulatedSeconds += [NSDate timeIntervalSinceReferenceDate] - startTime;
+    // The recursion walks branches in pairs, so the tree has 2^(depth+1)-1
+    // segments and each segment needs 6 vertices.
+    unsigned int capDepth = targetDepth;
+    if (capDepth > MaxAllocatedDepth)
+        capDepth = MaxAllocatedDepth;
+    NSUInteger maxVertices = ((NSUInteger)((1u << (capDepth + 1)) - 1)) * 6;
+    NSUInteger needed = maxVertices * sizeof(FCVertex);
+    if (vertexBuffer == nil || vertexBuffer.length < needed) {
+        [vertexBuffer release];
+        vertexBuffer = [device newBufferWithLength:needed options:MTLResourceStorageModeManaged];
+        if (vertexBuffer == nil)
+            return;
+    }
+
+    FCDrawContext ctx;
+    ctx.vertices = (FCVertex *)vertexBuffer.contents;
+    ctx.count = 0;
+    ctx.capacity = vertexBuffer.length / sizeof(FCVertex);
+    ctx.halfWidth = LineWidth * .5;
+    ctx.scaleX = 2.f / (float)bounds.size.width;
+    ctx.scaleY = 2.f / (float)bounds.size.height;
+
+    static float rootColor[3] = { 1, 1, 1 };
+    drawBranch(&root, r0, r1, 0, targetDepth, rootColor, &ctx);
+
+    if (ctx.count > 0)
+        [vertexBuffer didModifyRange:NSMakeRange(0, ctx.count * sizeof(FCVertex))];
+
+    id<MTLCommandBuffer> commandBuffer = [commandQueue commandBuffer];
+    id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:renderPass];
+    [encoder setRenderPipelineState:pipeline];
+    [encoder setVertexBuffer:vertexBuffer offset:0 atIndex:0];
+    if (ctx.count > 0)
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:ctx.count];
+    [encoder endEncoding];
+    // Without presentDrawable: the rendered texture never reaches the screen
+    // and the saver stays black no matter what was drawn.
+    [commandBuffer presentDrawable:drawable];
+    [commandBuffer commit];
+    // The old renderer called glFinish() and timed the frame the same way.
+    [commandBuffer waitUntilCompleted];
+
+    if (frameNumber <= 5 || frameNumber % 48 == 0)
+        NSLog(@"FractalClock: frame %lu done (%lu vertices)",
+            (unsigned long)frameNumber, (unsigned long)ctx.count);
+
+    NSTimeInterval endTime = [NSDate timeIntervalSinceReferenceDate];
+
+    accumulatedSeconds += endTime - startTime;
     ++accumulatedFrames;
     if (accumulatedFrames >= framesBetweenDepthChanges * viewsCount) {
         double framesPerSecond = accumulatedFrames / (viewsCount * accumulatedSeconds);
@@ -398,9 +666,23 @@ drawBranch(NSRect* line, Rotator r0, Rotator r1, unsigned int depth, unsigned in
     }
 }
 
+- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size
+{
+    // Nothing to do: the vertex buffer maps points to clip space per frame.
+}
+
 - (void)animateOneFrame
 {
-    [self setNeedsDisplay:YES];
+    if (mtkView == nil)
+        return;
+    // startAnimation can run before the saver view has been laid out, so keep
+    // the Metal view matched to the saver view's bounds.
+    NSRect bounds = [self bounds];
+    if (!NSEqualRects(mtkView.frame, bounds))
+        mtkView.frame = bounds;
+    // The screen saver's timer is the frame clock: draw synchronously instead
+    // of relying on -[MTKView setNeedsDisplay] plumbing.
+    [self drawInMTKView:mtkView];
 }
 
 - (BOOL)hasConfigureSheet
