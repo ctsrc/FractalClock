@@ -2,7 +2,7 @@
 
 Fork of https://www.dqd.com/programs/FractalClock/
 
-The screen saver targets macOS 10.15 (Catalina) and later. Build it with Xcode on macOS, or with only the Xcode Command Line Tools (see below), then install `FractalClock.saver` by opening the product or copying it to `~/Library/Screen Savers/` (create the folder if needed).
+The screen saver targets macOS 10.15 (Catalina) and later. It is written in Swift. Build it with Xcode on macOS, or with only the Xcode Command Line Tools (see below), then install `FractalClock.saver` by opening the product or copying it to `~/Library/Screen Savers/` (create the folder if needed).
 
 ## Building with only the Xcode Command Line Tools
 
@@ -17,7 +17,7 @@ Other useful invocations:
     make ARCHS="x86_64 arm64"        # build a universal binary (default: host arch)
     make clean                       # remove the build directory
 
-The Makefile mirrors the Xcode project's build settings (macOS 10.15 deployment target, `gnu99`, fast math) and ad-hoc signs the resulting bundle, matching what Xcode does for local runs.
+The Makefile mirrors the Xcode project's build settings (macOS 10.15 deployment target, Swift 5 language mode, `-O` for release builds and `-Onone` for debug builds) and ad-hoc signs the resulting bundle, matching what Xcode does for local runs.
 
 ## Rendering
 

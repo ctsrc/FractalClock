@@ -6,7 +6,8 @@
 #   make clean           remove the build directory
 #
 # The full Xcode application (and therefore xcodebuild) is not required;
-# only the Command Line Tools are.  Install them with:
+# only the Command Line Tools are -- they ship the Swift compiler (swiftc).
+# Install them with:
 #
 #   xcode-select --install
 #
@@ -21,27 +22,25 @@ PRODUCT_NAME  := FractalClock
 # Match the Xcode project's deployment target; default to the host arch.
 DEPLOYMENT_TARGET ?= 10.15
 ARCHS             ?= $(shell uname -m)
-ARCHFLAGS         := $(foreach arch,$(ARCHS),-arch $(arch))
 
-# Resolve the compiler and SDK through xcrun, which is part of the Command
-# Line Tools and works whether or not full Xcode is installed.
-CLANG   := $(shell xcrun --sdk macosx --find clang 2>/dev/null)
+# Resolve the Swift compiler, lipo, and SDK through xcrun, which is part of
+# the Command Line Tools and works whether or not full Xcode is installed.
+SWIFTC  := $(shell xcrun --find swiftc 2>/dev/null)
+LIPO    := $(shell xcrun --find lipo 2>/dev/null)
 SDKROOT := $(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)
 
 # Abort with a helpful message instead of a confusing shell error when the
 # Command Line Tools are missing.  Only build recipes expand this, so
 # "make clean" still works without them.
-NEED_TOOLS = $(if $(and $(CLANG),$(SDKROOT)),,$(error Xcode Command Line Tools not found; install them with 'xcode-select --install'))
+NEED_TOOLS = $(if $(and $(SWIFTC),$(LIPO),$(SDKROOT)),,$(error Xcode Command Line Tools not found; install them with 'xcode-select --install'))
 
-# Mirror the Xcode project's build settings.
+# Mirror the Xcode project's Swift build settings.
 ifeq ($(CONFIG),Debug)
-OPTFLAGS := -O0 -g
+SWIFTFLAGS := -swift-version 5 -Onone -g
 else
-OPTFLAGS := -O3
+SWIFTFLAGS := -swift-version 5 -O
 endif
-WARNFLAGS   := -Wreturn-type -Wunused-variable
-COMMONFLAGS := -std=gnu99 -mmacosx-version-min=$(DEPLOYMENT_TARGET) -fno-objc-arc -ffast-math -fstrict-aliasing $(WARNFLAGS) $(OPTFLAGS)
-FRAMEWORKS  := -framework Cocoa -framework ScreenSaver -framework Metal -framework MetalKit
+FRAMEWORKS := -framework Cocoa -framework ScreenSaver -framework Metal -framework MetalKit -framework QuartzCore
 
 CODESIGN_IDENTITY ?= -
 
@@ -55,9 +54,17 @@ SHADER       := FractalClockShaders.metal
 SHADER_RES   := $(SAVER)/Contents/Resources/$(SHADER)
 BUNDLE_PARTS := $(INFO_PLIST) $(EXECUTABLE) $(STRINGS) $(SHADER_RES)
 
-SOURCES := FractalClockView.m
-HEADERS := FractalClockView.h FractalClock_Prefix.pch
-OBJECTS := $(SOURCES:%.m=build/$(CONFIG)/%.o)
+SOURCES := FractalClockView.swift
+# swiftc cannot emit every architecture in one run, so build one binary per
+# architecture and lipo them together into the bundle executable.
+ARCH_BINS := $(foreach arch,$(ARCHS),build/$(CONFIG)/$(PRODUCT_NAME).$(arch))
+
+# A single-architecture build is just a copy; lipo needs two or more inputs.
+ifeq ($(words $(ARCHS)),1)
+LINK_EXECUTABLE = cp "$(ARCH_BINS)" "$@"
+else
+LINK_EXECUTABLE = "$(LIPO)" -create $(ARCH_BINS) -output "$@"
+endif
 
 .SUFFIXES:
 .PHONY: all install clean
@@ -66,15 +73,18 @@ all: $(BUNDLE_PARTS)
 	@codesign --force --sign "$(CODESIGN_IDENTITY)" "$(SAVER)"
 	@echo "Built $(SAVER) ($(CONFIG))"
 
-build/$(CONFIG)/%.o: %.m $(HEADERS)
+# Compile and link one Mach-O bundle (mh_bundle) per architecture.  That is
+# the format a .saver contains; swiftc produces it with -emit-library
+# -Xlinker -bundle, and it needs no main because it is a library.
+build/$(CONFIG)/$(PRODUCT_NAME).%: $(SOURCES) Makefile
 	$(NEED_TOOLS)
 	@mkdir -p "$(dir $@)"
-	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" $(COMMONFLAGS) -include FractalClock_Prefix.pch -c "$<" -o "$@"
+	"$(SWIFTC)" -target "$*-apple-macosx$(DEPLOYMENT_TARGET)" -sdk "$(SDKROOT)" -module-name "$(PRODUCT_NAME)" $(SWIFTFLAGS) -emit-library -Xlinker -bundle -o "$@" $(FRAMEWORKS) $(SOURCES)
 
-$(EXECUTABLE): $(OBJECTS)
+$(EXECUTABLE): $(ARCH_BINS)
 	$(NEED_TOOLS)
 	@mkdir -p "$(dir $@)"
-	"$(CLANG)" $(ARCHFLAGS) -isysroot "$(SDKROOT)" -bundle -o "$@" $(OBJECTS) $(FRAMEWORKS)
+	@$(LINK_EXECUTABLE)
 
 $(INFO_PLIST): Info.plist
 	@mkdir -p "$(dir $@)"
