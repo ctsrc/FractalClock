@@ -1,6 +1,6 @@
 # Fractal Clock Screen Saver for macOS
 
-Fork of https://www.dqd.com/programs/FractalClock/
+Fork of Rob Mayoff's [Fractal Clock Screen Saver](https://www.dqd.com/programs/FractalClock/).
 
 The screen saver runs on OS X 10.11 (El Capitan) and later. Build it with Xcode on macOS, or with only the Xcode Command Line Tools (see below), then install `FractalClock.saver` by opening the product or copying it to `~/Library/Screen Savers/` (create the folder if needed).
 
